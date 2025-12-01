@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+*.egg-info/
+dist/
+build/
+
+# Flask
+instance/
+.webassets-cache
+
+# Uploads
+uploads/*
+!uploads/.gitkeep
+
+# Model files (too large for git)
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.h5
+*.keras
+
+# IDE and Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+.cursor/
+
+# Logs
+*.log
+
+# Environment variables
+.env
+.env.local
+
+# Documentation (will be recreated)
+QUICKSTART.md
+
+# Temporary files
+*.tmp
+*.temp
+.ipynb_checkpoints/

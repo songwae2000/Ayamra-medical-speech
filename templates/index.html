@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Whisper Speech-to-Text</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #000000;
+            color: #ffffff;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Animated Beams Background */
+        #beamsCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            filter: blur(15px);
+        }
+
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.05);
+            backdrop-filter: blur(50px);
+            z-index: 2;
+            animation: pulse 10s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 0.05; }
+            50% { opacity: 0.15; }
+        }
+
+        .content {
+            position: relative;
+            z-index: 10;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 3rem 1.5rem;
+        }
+
+        /* Badge */
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.5rem 1rem;
+            border-radius: 9999px;
+            background: linear-gradient(to right, rgba(6, 182, 212, 0.1), rgba(59, 130, 246, 0.1), rgba(168, 85, 247, 0.1));
+            border: 1px solid rgba(6, 182, 212, 0.3);
+            transition: all 0.3s ease;
+            text-decoration: none;
+            cursor: pointer;
+            margin-bottom: 2rem;
+        }
+
+        .badge:hover {
+            border-color: rgba(6, 182, 212, 0.5);
+            box-shadow: 0 10px 30px rgba(6, 182, 212, 0.2);
+        }
+
+        .sparkle {
+            color: #22d3ee;
+            animation: sparkle 2s ease-in-out infinite;
+        }
+
+        @keyframes sparkle {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .badge-text {
+            font-size: 0.875rem;
+            font-weight: 500;
+            background: linear-gradient(to right, #22d3ee, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        /* Typography */
+        h1 {
+            font-size: clamp(2.2rem, 4vw, 4.0rem);
+            font-weight: 800;
+            line-height: 1.0;
+            margin: 2rem 0;
+            text-align: center;
+        }
+
+        .subtitle {
+            font-size: 1.125rem;
+            color: #d1d5db;
+            text-align: center;
+            max-width: 600px;
+            margin: 0 auto 2rem;
+            line-height: 1.6;
+        }
+
+        /* Main Container */
+        .hero-container {
+            text-align: center;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        /* Recording Section */
+        .record-section {
+            margin: 3rem 0;
+        }
+
+        .record-button {
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            border: 2px solid rgba(6, 182, 212, 0.3);
+            background: linear-gradient(135deg, rgba(6, 182, 212, 0.1), rgba(168, 85, 247, 0.1));
+            backdrop-filter: blur(10px);
+            color: white;
+            font-size: 1.2em;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 20px 60px rgba(6, 182, 212, 0.2);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .record-button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 25px 70px rgba(6, 182, 212, 0.4);
+            border-color: rgba(6, 182, 212, 0.5);
+        }
+
+        .record-button.recording {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(168, 85, 247, 0.2));
+            border-color: rgba(239, 68, 68, 0.5);
+            animation: recording-pulse 1.5s infinite;
+        }
+
+        @keyframes recording-pulse {
+            0%, 100% {
+                box-shadow: 0 20px 60px rgba(239, 68, 68, 0.3);
+            }
+            50% {
+                box-shadow: 0 20px 80px rgba(239, 68, 68, 0.6);
+            }
+        }
+
+        .status {
+            margin-top: 1.5rem;
+            font-size: 1rem;
+            color: #9ca3af;
+            min-height: 30px;
+        }
+
+        .status.recording {
+            color: #ef4444;
+            font-weight: 600;
+        }
+
+        /* Buttons */
+        .btn {
+            padding: 0.75rem 2rem;
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
+        .btn-primary {
+            background: #ffffff;
+            color: #000000;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: #f3f4f6;
+            transform: translateY(-2px);
+            box-shadow: 0 10px 30px rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary {
+            background: #1f2937;
+            color: #ffffff;
+            border: 1px solid #374151;
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background: #374151;
+            transform: translateY(-2px);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        /* Audio Player */
+        .audio-player {
+            margin: 1.5rem auto;
+            max-width: 500px;
+            width: 100%;
+            display: none;
+        }
+
+        /* Loader */
+        .loader {
+            border: 4px solid rgba(6, 182, 212, 0.1);
+            border-top: 4px solid #22d3ee;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 2rem auto;
+            display: none;
+        }
+
+        .loader.show {
+            display: block;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Error */
+        .error {
+            color: #fca5a5;
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            padding: 1rem;
+            border-radius: 0.5rem;
+            margin-top: 1.5rem;
+            display: none;
+        }
+
+        .error.show {
+            display: block;
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+            padding: 20px;
+            animation: fadeIn 0.3s ease;
+            backdrop-filter: blur(20px);
+        }
+
+        .modal-overlay.show {
+            display: flex;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .modal-content {
+            background: linear-gradient(135deg, rgba(17, 24, 39, 0.95), rgba(31, 41, 55, 0.95));
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(6, 182, 212, 0.2);
+            border-radius: 1.5rem;
+            padding: 3rem 2.5rem;
+            max-width: 900px;
+            width: 100%;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 30px 80px rgba(0, 0, 0, 0.8), 0 0 100px rgba(6, 182, 212, 0.1);
+            position: relative;
+            animation: slideUp 0.4s ease;
+        }
+
+        @keyframes slideUp {
+            from {
+                transform: translateY(50px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 1.5rem;
+            right: 1.5rem;
+            background: rgba(31, 41, 55, 0.8);
+            border: 1px solid #374151;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: #9ca3af;
+            transition: all 0.3s ease;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+        }
+
+        .modal-close:hover {
+            color: #ffffff;
+            background: #374151;
+            transform: rotate(90deg);
+        }
+
+        .result-label {
+            text-align: center;
+            background: linear-gradient(to right, #22d3ee, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 2rem;
+            font-size: 1.5rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .result-text {
+            color: #ffffff;
+            line-height: 1.8;
+            font-size: 2rem;
+            font-weight: 700;
+            text-align: center;
+            word-wrap: break-word;
+        }
+
+        /* Features Grid */
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-top: 4rem;
+        }
+
+        .feature-card {
+            background: rgba(17, 24, 39, 0.5);
+            backdrop-filter: blur(10px);
+            border: 1px solid #374151;
+            border-radius: 1rem;
+            padding: 1.5rem;
+            transition: all 0.3s ease;
+        }
+
+        .feature-card:hover {
+            border-color: rgba(6, 182, 212, 0.5);
+            transform: translateY(-5px);
+            box-shadow: 0 20px 40px rgba(6, 182, 212, 0.1);
+        }
+
+        .feature-title {
+            font-size: 1.125rem;
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            color: #ffffff;
+        }
+
+        .feature-description {
+            font-size: 0.875rem;
+            color: #9ca3af;
+            line-height: 1.6;
+        }
+
+        /* Model Stats */
+        .stats-container {
+            display: flex;
+            justify-content: center;
+            gap: 3rem;
+            margin: 3rem 0;
+            flex-wrap: wrap;
+        }
+
+        .stat-item {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 2.5rem;
+            font-weight: 700;
+            background: linear-gradient(to right, #22d3ee, #3b82f6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            margin-bottom: 0.5rem;
+        }
+
+        .stat-label {
+            font-size: 0.875rem;
+            color: #9ca3af;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .content {
+                padding: 2rem 1rem;
+            }
+
+            .record-button {
+                width: 150px;
+                height: 150px;
+            }
+
+            .result-text {
+                font-size: 1.5rem;
+            }
+
+            .stats-container {
+                gap: 2rem;
+            }
+
+            .stat-value {
+                font-size: 2rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Animated Background -->
+    <canvas id="beamsCanvas"></canvas>
+    <div class="overlay"></div>
+
+    <!-- Main Content -->
+    <div class="content">
+        <div class="hero-container">
+            <!-- Badge -->
+            <a href="#" class="badge">
+                <span class="sparkle">✨</span>
+                <span class="badge-text">Ayamra Hospital Network - AI Medical Dictation</span>
+                <span style="color: #22d3ee;">→</span>
+            </a>
+
+            <!-- Title -->
+            <h1>Medical Speech Recognition</h1>
+            <p class="subtitle">
+                Save time by transforming dictated medical notes into text.
+
+            <!-- Model Stats -->
+            <div class="stats-container">
+                <div class="stat-item">
+                    <div class="stat-value">20.75%</div>
+                    <div class="stat-label">Word Error Rate</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">756M</div>
+                    <div class="stat-label">Parameters</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">80.25%</div>
+                    <div class="stat-label">Accuracy</div>
+                </div>
+            </div>
+
+            <!-- Recording Section -->
+            <div class="record-section">
+                <button id="recordButton" class="record-button">
+                    <div>
+                        <span id="recordIcon" style="font-size: 3rem;">🎙️</span><br>
+                        <span id="recordText">Record</span>
+                    </div>
+                </button>
+                <div id="status" class="status">Click to start recording</div>
+                <audio id="audioPlayer" class="audio-player" controls></audio>
+            </div>
+
+            <!-- Transcribe Button -->
+            <div style="margin-top: 2rem;">
+                <button id="transcribeButton" class="btn btn-primary" disabled>
+                    Transcribe Audio
+                </button>
+            </div>
+
+            <!-- Loading Indicator -->
+            <div id="loader" class="loader"></div>
+
+            <!-- Error Message -->
+            <div id="error" class="error"></div>
+        </div>
+
+        <!-- Features Section -->
+        <div class="features-grid">
+            <div class="feature-card">
+                <h3 class="feature-title">Built for Healthcare</h3>
+                <p class="feature-description">Designed specifically for Ayamra's hospital network to reduce doctor documentation time</p>
+            </div>
+            <div class="feature-card">
+                <h3 class="feature-title">African Context</h3>
+                <p class="feature-description">Fine-tuned on AfriSpeech-200 dataset for Twi-accented English speakers</p>
+            </div>
+            <div class="feature-card">
+                <h3 class="feature-title">Transformer Architecture</h3>
+                <p class="feature-description">Leverages pretrained Distil-Whisper model with 756M parameters for state-of-the-art results</p>
+            </div>
+            <div class="feature-card">
+                <h3 class="feature-title">Time Saving</h3>
+                <p class="feature-description">Speaking is faster than typing - help doctors focus on patients, not paperwork</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Transcription Modal -->
+    <div id="modalOverlay" class="modal-overlay">
+        <div class="modal-content">
+            <button id="closeModal" class="modal-close">&times;</button>
+            <div class="result-label">Transcription</div>
+            <div id="transcription" class="result-text"></div>
+        </div>
+    </div>
+
+    <script>
+        // Animated Beams Background
+        const canvas = document.getElementById('beamsCanvas');
+        const ctx = canvas.getContext('2d');
+        let beams = [];
+        const MINIMUM_BEAMS = 20;
+
+        function resizeCanvas() {
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+            canvas.style.width = window.innerWidth + 'px';
+            canvas.style.height = window.innerHeight + 'px';
+            ctx.scale(dpr, dpr);
+
+            const totalBeams = MINIMUM_BEAMS * 1.5;
+            beams = Array.from({ length: totalBeams }, (_, i) => createBeam(i, totalBeams));
+        }
+
+        function createBeam(index, totalBeams) {
+            const column = index % 3;
+            const spacing = window.innerWidth / 3;
+
+            return {
+                x: column * spacing + spacing / 2 + (Math.random() - 0.5) * spacing * 0.5,
+                y: window.innerHeight + 100,
+                width: 100 + Math.random() * 100,
+                length: window.innerHeight * 2.5,
+                angle: -35 + Math.random() * 10,
+                speed: 0.5 + Math.random() * 0.4,
+                opacity: 0.2 + Math.random() * 0.1,
+                hue: 190 + (index * 70) / totalBeams,
+                pulse: Math.random() * Math.PI * 2,
+                pulseSpeed: 0.02 + Math.random() * 0.03
+            };
+        }
+
+        function drawBeam(beam) {
+            ctx.save();
+            ctx.translate(beam.x, beam.y);
+            ctx.rotate((beam.angle * Math.PI) / 180);
+
+            const pulsingOpacity = beam.opacity * (0.8 + Math.sin(beam.pulse) * 0.2);
+            const gradient = ctx.createLinearGradient(0, 0, 0, beam.length);
+
+            gradient.addColorStop(0, `hsla(${beam.hue}, 85%, 65%, 0)`);
+            gradient.addColorStop(0.1, `hsla(${beam.hue}, 85%, 65%, ${pulsingOpacity * 0.5})`);
+            gradient.addColorStop(0.4, `hsla(${beam.hue}, 85%, 65%, ${pulsingOpacity})`);
+            gradient.addColorStop(0.6, `hsla(${beam.hue}, 85%, 65%, ${pulsingOpacity})`);
+            gradient.addColorStop(0.9, `hsla(${beam.hue}, 85%, 65%, ${pulsingOpacity * 0.5})`);
+            gradient.addColorStop(1, `hsla(${beam.hue}, 85%, 65%, 0)`);
+
+            ctx.fillStyle = gradient;
+            ctx.fillRect(-beam.width / 2, 0, beam.width, beam.length);
+            ctx.restore();
+        }
+
+        function animate() {
+            ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            ctx.filter = 'blur(35px)';
+
+            beams.forEach((beam, index) => {
+                beam.y -= beam.speed;
+                beam.pulse += beam.pulseSpeed;
+
+                if (beam.y + beam.length < -100) {
+                    const column = index % 3;
+                    const spacing = window.innerWidth / 3;
+                    beam.y = window.innerHeight + 100;
+                    beam.x = column * spacing + spacing / 2 + (Math.random() - 0.5) * spacing * 0.5;
+                }
+
+                drawBeam(beam);
+            });
+
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        animate();
+
+        // Audio Recording Logic
+        let mediaRecorder;
+        let audioChunks = [];
+        let recordedBlob;
+
+        const recordButton = document.getElementById('recordButton');
+        const status = document.getElementById('status');
+        const audioPlayer = document.getElementById('audioPlayer');
+        const transcribeButton = document.getElementById('transcribeButton');
+        const loader = document.getElementById('loader');
+        const error = document.getElementById('error');
+        const modalOverlay = document.getElementById('modalOverlay');
+        const transcription = document.getElementById('transcription');
+        const recordIcon = document.getElementById('recordIcon');
+        const recordText = document.getElementById('recordText');
+        const closeModal = document.getElementById('closeModal');
+
+        async function initRecorder() {
+            try {
+                // Check if browser supports MediaDevices API
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('Your browser does not support audio recording. Please use a modern browser like Chrome, Firefox, or Edge.');
+                }
+
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+
+                mediaRecorder.ondataavailable = (event) => {
+                    audioChunks.push(event.data);
+                };
+
+                mediaRecorder.onstop = () => {
+                    recordedBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                    const audioUrl = URL.createObjectURL(recordedBlob);
+                    audioPlayer.src = audioUrl;
+                    audioPlayer.style.display = 'block';
+                    transcribeButton.disabled = false;
+                    audioChunks = [];
+                };
+            } catch (err) {
+                if (err.name === 'NotAllowedError') {
+                    showError('Microphone access denied. Please allow microphone access in your browser settings and refresh the page.');
+                } else if (err.name === 'NotFoundError') {
+                    showError('No microphone found. Please connect a microphone and try again.');
+                } else if (err.name === 'NotSupportedError') {
+                    showError('Your browser does not support audio recording. Please use Chrome, Firefox, or Edge.');
+                } else {
+                    showError(err.message || 'Failed to access microphone. Please check your browser settings.');
+                }
+                console.error('Error accessing microphone:', err);
+            }
+        }
+
+        recordButton.addEventListener('click', async () => {
+            if (!mediaRecorder) {
+                await initRecorder();
+            }
+
+            if (mediaRecorder && mediaRecorder.state === 'inactive') {
+                audioChunks = [];
+                mediaRecorder.start();
+                recordButton.classList.add('recording');
+                recordIcon.textContent = '⏹️';
+                recordText.textContent = 'Stop';
+                status.textContent = 'Recording...';
+                status.classList.add('recording');
+                hideError();
+                hideModal();
+            } else if (mediaRecorder && mediaRecorder.state === 'recording') {
+                mediaRecorder.stop();
+                recordButton.classList.remove('recording');
+                recordIcon.textContent = '🎙️';
+                recordText.textContent = 'Record';
+                status.textContent = 'Recording complete! Click "Transcribe" to convert to text.';
+                status.classList.remove('recording');
+            }
+        });
+
+        transcribeButton.addEventListener('click', async () => {
+            if (!recordedBlob) {
+                showError('Please record audio first.');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('audio', recordedBlob, 'audio.wav');
+
+            loader.classList.add('show');
+            transcribeButton.disabled = true;
+            hideError();
+            hideModal();
+
+            try {
+                const response = await fetch('/transcribe', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    transcription.textContent = data.transcription;
+                    showModal();
+                } else {
+                    showError(data.error || 'Transcription failed. Please try again.');
+                }
+            } catch (err) {
+                showError('Network error. Please check your connection and try again.');
+                console.error('Error:', err);
+            } finally {
+                loader.classList.remove('show');
+                transcribeButton.disabled = false;
+            }
+        });
+
+        function showError(message) {
+            error.textContent = message;
+            error.classList.add('show');
+        }
+
+        function hideError() {
+            error.classList.remove('show');
+        }
+
+        function showModal() {
+            modalOverlay.classList.add('show');
+        }
+
+        function hideModal() {
+            modalOverlay.classList.remove('show');
+        }
+
+        closeModal.addEventListener('click', hideModal);
+
+        modalOverlay.addEventListener('click', (e) => {
+            if (e.target === modalOverlay) {
+                hideModal();
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && modalOverlay.classList.contains('show')) {
+                hideModal();
+            }
+        });
+    </script>
+</body>
+</html>
